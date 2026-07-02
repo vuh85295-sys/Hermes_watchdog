@@ -13,23 +13,76 @@
 
 VERSION="1.0.0"
 
-# ─── CẤU HÌNH (sửa hoặc export env) ─────────────────────────
-TELEGRAM_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-CHANGE_ME}"   # Bot token từ @BotFather
-TELEGRAM_CHAT_ID="${TELEGRAM_CHAT_ID:-CHANGE_ME}"       # Chat ID (số, hoặc @username)
-STATE_DIR="${STATE_DIR:-$HOME/.watchdog_state}"           # Thư mục lưu baseline hash
-SCAN_INTERVAL="${SCAN_INTERVAL:-30}"                     # phút, mặc định 30
+# ─── CẤU HÌNH ──────────────────────────────────────────────
+# Có thể sửa trực tiếp hoặc export env
+
+# Kênh cảnh báo (mặc định: tự động)
+#   "notification" — macOS notification (0 setup)
+#   "telegram"     — Telegram alert (cần token + chat ID)
+#   "all"          — Cả hai
+#   "log"          — Chỉ ghi file log
+ALERT_CHANNEL="${ALERT_CHANNEL:-auto}"
+
+# Telegram (chỉ cần nếu chọn "telegram" hoặc "all")
+TELEGRAM_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-}"
+TELEGRAM_CHAT_ID="${TELEGRAM_CHAT_ID:-}"
+
+# Thư mục lưu baseline hash
+STATE_DIR="${STATE_DIR:-$HOME/.watchdog_state}"
+
+# ─── TỰ ĐỘNG PHÁT HIỆN ──────────────────────────────────────
+if [ "$ALERT_CHANNEL" = "auto" ]; then
+    if [[ "$OSTYPE" == "darwin"* ]]; then
+        ALERT_CHANNEL="notification"  # Mac: không cần setup gì
+    else
+        ALERT_CHANNEL="log"           # Linux: ghi file, người dùng tự chọn kênh
+    fi
+fi
 
 # ─── KHÔNG CẦN SỬA PHÍA DƯỚI ─────────────────────────────────
 mkdir -p "$STATE_DIR"
 
 alert() {
     local msg="$1"
-    if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
-        curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-            -d "chat_id=${TELEGRAM_CHAT_ID}" \
-            -d "text=${msg}" \
-            -d "parse_mode=Markdown" >/dev/null 2>&1
-    fi
+    local log_file="$HOME/.watchdog/alerts.log"
+    
+    # Luôn ghi log
+    mkdir -p "$HOME/.watchdog"
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $msg" >> "$log_file"
+    
+    # Gửi theo kênh đã chọn
+    case "$ALERT_CHANNEL" in
+        notification)
+            # macOS notification — 0 setup
+            if [[ "$OSTYPE" == "darwin"* ]]; then
+                osascript -e "display notification \"$msg\" with title \"🛡️ Hermes Watchdog\" sound name \"default\"" 2>/dev/null
+            fi
+            ;;
+        telegram)
+            if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+                curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+                    -d "chat_id=${TELEGRAM_CHAT_ID}" \
+                    -d "text=${msg}" \
+                    -d "parse_mode=Markdown" >/dev/null 2>&1
+            fi
+            ;;
+        all)
+            # Notification + Telegram
+            if [[ "$OSTYPE" == "darwin"* ]]; then
+                osascript -e "display notification \"$msg\" with title \"🛡️ Hermes Watchdog\" sound name \"default\"" 2>/dev/null
+            fi
+            if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+                curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+                    -d "chat_id=${TELEGRAM_CHAT_ID}" \
+                    -d "text=${msg}" \
+                    -d "parse_mode=Markdown" >/dev/null 2>&1
+            fi
+            ;;
+        log)
+            # Chỉ ghi log (mặc định trên Linux)
+            ;;
+    esac
+    
     echo "⚠️  $msg" >&2
 }
 
